@@ -1,0 +1,49 @@
+<!DOCTYPE html>
+<html>
+<head>
+<title>Fractional approximation</title>
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+</heaf>
+<body>
+<!-- Approximation of decimal expansion of a number using fractions. The quality measures how close an approximation is to the number compared to the worst case scenario. It is measured in number of digits (log10(error/max errror) to be precise). The quality of a 'bad' approximation is 0, typically it is around 0.3=Math.log10(2). -->
+<input id="num">
+<select id="rounding"><option>exact</option><option>rounded</option><option>truncated</option></select>
+<table id="estimates"></table>
+<script src="fracestimate.js"></script>
+<script>
+document.getElementById("num").onkeyup = update;
+document.getElementById("rounding").onchange = update;
+update();
+function update() {
+    let table = document.getElementById("estimates")
+    let val = document.getElementById("num").value;
+    let inFrac = Frac.fromString(val);
+    let lsd = inFrac.clone();
+    lsd.a = 1n;
+    let rounding = document.getElementById("rounding").value;
+    let rounded = rounding !== "exact";
+    if (rounding==="truncated") {
+        inFrac.a *=10n;
+        inFrac.a += 5n;
+        inFrac.b *=10n;
+    }
+    let decimals = val.split(".").length < 2 ? 0 : val.split(".",2)[1].length
+    inFrac.add(new Frac(0,1));
+    let c = continuedFrac(inFrac);
+    table.innerHTML = "<tr><th>Quality</th><th>Fraction</th><th>Decimal expansion</th>";
+    for (let i=1;i<=c.length;i++) {
+        let frac = reduceContinuedFrac(c,i);
+        c[i-1]+=1n;
+        let frac2 = reduceContinuedFrac(c,i);
+        c[i-1]-=1n;
+        let row = document.createElement("tr");
+        row.innerHTML = "<td>"+(-Math.log10(Math.abs(inFrac.subFast(frac).toNumber()/frac2.subFast(frac).toNumber()))).toFixed(1)+"</td><td>"+frac+"</td><td>="+frac.decimalExpansion(Math.min(decimals+3, 500))+"</td>";
+        table.appendChild(row);
+        if (rounded) {
+            if (inFrac.subFast(frac).abs().subFast(lsd).a<0) break;
+        }
+    }
+}
+</script>
+</body>
+</html>
