@@ -1,0 +1,127 @@
+<html>
+<head>
+<title>Fast Brainfuck interpreter/compiler</title>
+</head>
+<body>
+<button onclick="run()">Run</button><button onclick="pause()">Pause</button><button onclick="unpause()">Unpause</button><input type="checkbox" id="autoscroll" onclick="autoscroll=this.checked; if (autoscroll) io.scrollTop=io.scrollHeight;"><br>
+<textarea cols="50" rows="20" id="program"></textarea><textarea cols="50" rows="20" id="io"></textarea><textarea cols="20" rows="2" id="input"></textarea>
+<p id="mem" style="font-family:monospace"></p>
+<script>
+var ioFull = "";
+var io = document.getElementById("io");
+var autoscroll = document.getElementById("autoscroll").value;
+if (autoscroll) io.scrollTop=io.scrollHeight;
+var input = document.getElementById("input");
+var inputCheck;
+var outputEnabled = true;
+var forcePause = false;
+var skipBreakpoints = false;
+var skipBreakpointTimeout = 10;
+var bf = new Worker("bf.js");
+function run() {
+    //document.getElementById("io").value = ""; //already done in onmessage
+    try { clearTimeout(inputCheck); } catch(e) {}
+    input.style.backgroundColor = "#fff";
+    bf.postMessage([{action:"load",data:document.getElementById("program").value},{action:"run"}]);
+}
+function pause() {
+    forcePause = true;
+    bf.postMessage({action:"stop"}); // other things are processed in onmessage handler
+}
+function unpause() {
+    bf.postMessage({action:"run"});
+}
+function formatMem(mem,ptr) {
+    let bp = ptr-ptr%1024
+    let txt = "";
+    for (let i=bp;i<ptr;i++) {
+        txt += mem[i].toString(16).padStart(2,'0') + " "
+    }
+    txt += "<b>"+mem[ptr].toString(16).padStart(2,'0')+"</b>"
+    for (let i=ptr+1;i<bp+1024;i++) {
+        txt += " "+mem[i].toString(16).padStart(2,'0')
+    }
+    return txt
+}
+bf.onmessage = function(a) {
+    let b = a.data;
+    switch (b.event) {
+        case "output":
+            if (!outputEnabled) return;
+            if (b.data.length>=10000&&confirm("Program is giving a lot of output, would you like to try to stop it?")) {
+                pause()
+                if (confirm("Temporarily turn off output?")) {
+                    outputEnabled = false;
+                    return;
+                }
+            }
+            //var io = document.getElementById("io");
+            console.log(b);
+            ioFull += b.data;
+            io.value += b.data;
+            if (autoscroll) {
+                io.value=io.value.slice(-1500);
+                io.scrollTop = io.scrollHeight;
+            }
+        break;
+        case "input":
+            if (input.value.length<b.length) {
+                input.focus();
+                if (!window.highPerformance) io.value=ioFull;
+                if (autoscroll) io.scrollTop=io.scrollHeight;
+                try { clearTimeout(inputCheck); } catch(e) {} // just in case
+            }
+            (function checkInput() {
+                if (input.value.length>=b.length) {
+                    bf.postMessage({action:"input",data:input.value.charAt(b.length-1)});
+                    input.value = input.value.substr(b.length);
+                    input.style.backgroundColor="#fff";
+                } else {
+                    input.style.backgroundColor="#f00";
+                    //input.focus();
+                    inputCheck = setTimeout(checkInput, 50);
+                }
+            })();
+        break;
+        case "processed":
+            if (b.action==="load") {
+                io.value="";
+                ioFull="";
+                document.getElementById("mem").innerHTML = "";
+            }
+            if (b.action==="stop") {
+                io.value=ioFull;
+                if (autoscroll) io.scrollTop = io.scrollHeight;
+            }
+            if (b.action=="run") {
+                outputEnabled = true;
+                forcePause = false;
+            }
+            console.log(b);
+        break;
+        case "error":
+            alert(b.message)
+            console.log(b);
+        break;
+        case "breakpoint":
+            document.getElementById("mem").innerHTML = formatMem(b.mem,b.rmp);
+            if (window.skipBreakpoints&&!window.forcePause) {
+                setTimeout(()=>window.forcePause||bf.postMessage({action:"unpausebreakpoint"}),window.skipBreakpointTimeout);
+//                console.log("breakpoint event, skipping in "+window.skipBreakpointTimeout+" ms")
+                break;
+            }
+            console.log(b);
+        break;
+        case "done":
+            if (!window.highPerformance) io.value=ioFull;
+            if (autoscroll) io.scrollTop = io.scrollHeight;
+            console.log(b);
+        break;
+        default:
+            console.log(b);
+        break;
+    }
+}
+</script>
+</body>
+</html>
